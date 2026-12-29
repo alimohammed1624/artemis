@@ -95,6 +95,8 @@ create() {
 [ -r /dev/kvm ] && [ -w /dev/kvm ] || fail "There is no usable /dev/kvm in this container, and the machine needs it. Turn on virtualization
 (AMD-V, SVM or VT-x) in your computer's firmware, and keep the line /dev/kvm in compose.yaml."
 case $name in arch|ubuntu|fedora) ;; *) fail "DISTRO in compose.yaml must be arch, ubuntu or fedora, not \"$name\"." ;; esac
+# YAML 1.1 parsers can turn an unquoted off into a boolean.
+case ${GPU:-} in false|False|FALSE) GPU=off ;; esac
 if ! compgen -G "/dev/dri/renderD*" >/dev/null; then
     [ "${GPU:-off}" = off ] || echo "There is no /dev/dri in this container, so the machine works without a GPU, which is slow."
     GPU=off

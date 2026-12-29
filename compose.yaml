@@ -24,7 +24,7 @@ services:
       MEMORY: ""              # in GB, the most it can take; empty: half of yours, up to 16
       CPUS: ""                # empty: half of yours, up to 8
       DISK: 100               # in GB, the most it can grow to; only for a new VM
-      GPU: auto               # or venus, native, off
+      GPU: "auto"             # or "venus", "native", "off"
       RESOLUTION: 1920x1080
       PORT: ${ARTEMIS_PORT:-7450}
     ports: # only this PC can connect. All the numbers have to be the same
