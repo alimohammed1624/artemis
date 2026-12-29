@@ -157,10 +157,14 @@ def summary(machine):
     if state == "running" and not machine.ready:
         state = "unfinished"
     disk = machine.dir / "disk.qcow2"
+    running = config.get("running", {}) if state != "off" else {}
+    limits = {key: running.get(key, config[key]) for key in ("memory", "cpus")}
+    pending_limits = {key: config[key] for key, value in limits.items() if value != config[key]}
     return {
         "name": machine.name, "state": state, "ready": machine.ready, "distro": config.get("distro"),
         "gpu": config.get("gpu"), "gpu_mode": config.get("gpu_mode"), **{f"gpu_{key}": value for key, value in config.get("gpu_info", {}).items()},
-        "memory_limit": config["memory"] * GIB, "memory_used": qemu.memory_used(machine), "cpus": config["cpus"],
+        "memory_limit": limits["memory"] * GIB, "memory_used": qemu.memory_used(machine), "cpus": limits["cpus"],
+        "pending_limits": pending_limits,
         "disk_limit": config["disk"] * GIB, "disk_used": disk.stat().st_blocks * 512 if disk.exists() else 0,
         "share": config.get("share"), "resolution": config["resolution"], "sound": config.get("sound", True),
         "render_node": config.get("render_node"), "ssh_port": config.get("ssh_port") if state != "off" else None,
@@ -188,6 +192,10 @@ def status(options):
     lines += [("Port", f"127.0.0.1:{entry['host']} ({entry['proto']}) to {entry['guest']} in the machine") for entry in found["forwards"]]
     for label, text in lines:
         print(f"{label + ':':9}{text}")
+    if "memory" in found["pending_limits"]:
+        print(f"Pending memory: {found['pending_limits']['memory']} GB")
+    if "cpus" in found["pending_limits"]:
+        print(f"Pending CPUs: {found['pending_limits']['cpus']}")
     if found["restart_needed"]:
         print("Changed settings apply after: artemis stop, artemis start")
 
@@ -245,7 +253,14 @@ def settings(options):
             print(json.dumps(shown, indent=2))
         else:
             for key, value in shown.items():
-                text = {None: "none", True: "on", False: "off"}.get(value, value) if not isinstance(value, list) else "x".join(map(str, value))
+                if isinstance(value, bool):
+                    text = "on" if value else "off"
+                elif value is None:
+                    text = "none"
+                elif isinstance(value, list):
+                    text = "x".join(map(str, value))
+                else:
+                    text = value
                 print(f"{key + ':':13}{text}{' GB' if key in ('memory', 'disk') else ''}")
 
 

@@ -1,5 +1,7 @@
 """Core logic that needs no VM. Run: python3 -m unittest discover -s tests"""
 
+import contextlib
+import io
 import hashlib
 import json
 import os
@@ -36,6 +38,62 @@ class Home(unittest.TestCase):
         machine = guest.Machine(name)
         machine.save(**{**CONFIG, "name": name, **changes})
         return machine
+
+
+class SettingsStatus(Home):
+    def capture(self, args):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(cli.main(args), 0)
+        return output.getvalue()
+
+    def test_one_is_a_number_not_on(self):
+        self.machine(memory=1, cpus=1, disk=1, sound=True)
+        output = self.capture(["settings", "one"])
+        displayed = dict(line.split(":", 1) for line in output.splitlines())
+        self.assertEqual(displayed["memory"].strip(), "1 GB")
+        self.assertEqual(displayed["cpus"].strip(), "1")
+        self.assertEqual(displayed["disk"].strip(), "1 GB")
+        self.assertEqual(displayed["sound"].strip(), "on")
+
+    def test_status_and_list_keep_running_limits_until_restart(self):
+        self.machine(memory=6, cpus=6, disk=100, running={"memory": 6, "cpus": 6})
+        with mock.patch.object(qemu, "pid", return_value=42), \
+                mock.patch.object(qemu, "state", return_value="running"), \
+                mock.patch.object(qemu, "memory_used", return_value=580 * 1024**2):
+            messages = io.StringIO()
+            with contextlib.redirect_stderr(messages):
+                self.capture(["settings", "one", "--memory", "1", "--cpus", "1"])
+            self.assertIn("Saved.", messages.getvalue())
+            self.assertIn("It applies after:", messages.getvalue())
+            status = json.loads(self.capture(["status", "one", "--json"]))
+            self.assertEqual(status["memory_limit"], 6 * config.GIB)
+            self.assertEqual(status["cpus"], 6)
+            self.assertEqual(status["pending_limits"], {"memory": 1, "cpus": 1})
+            self.assertTrue(status["restart_needed"])
+            text = self.capture(["status", "one"])
+            self.assertIn("Pending memory: 1 GB", text)
+            self.assertIn("Pending CPUs: 1", text)
+            self.assertIn("Changed settings apply after:", text)
+            self.assertEqual(json.loads(self.capture(["list", "--json"]))[0]["memory_limit"], 6 * config.GIB)
+        with mock.patch.object(qemu, "pid", return_value=None), \
+                mock.patch.object(qemu, "state", return_value="off"), \
+                mock.patch.object(qemu, "memory_used", return_value=None):
+            status = json.loads(self.capture(["status", "one", "--json"]))
+            self.assertEqual(status["memory_limit"], config.GIB)
+            self.assertEqual(status["cpus"], 1)
+            self.assertEqual(status["pending_limits"], {})
+            self.assertFalse(status["restart_needed"])
+
+    def test_missing_running_snapshot_uses_saved_limits(self):
+        self.machine(memory=4, cpus=2, disk=100)
+        with mock.patch.object(qemu, "pid", return_value=42), \
+                mock.patch.object(qemu, "state", return_value="paused"), \
+                mock.patch.object(qemu, "memory_used", return_value=None):
+            status = json.loads(self.capture(["status", "one", "--json"]))
+            self.assertEqual(status["memory_limit"], 4 * config.GIB)
+            self.assertEqual(status["cpus"], 2)
+            self.assertEqual(status["pending_limits"], {})
 
 
 class Names(Home):
