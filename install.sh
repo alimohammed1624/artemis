@@ -22,7 +22,8 @@ ours() {
     [ -L "$link" ] || return 1
     target=$(readlink "$link")
     [ "$target" = "$source" ] && return 0
-    [ "${target##*/}" = artemis ] && [ -f "${target%/*}/lib/artemis/cli.py" ]
+    [ "${target##*/}" = artemis ] || return 1
+    [ ! -e "$link" ] || [ -f "${target%/*}/lib/artemis/cli.py" ]
 }
 
 # Puts a fresh copy into $program. The old one stays until the new one is complete.

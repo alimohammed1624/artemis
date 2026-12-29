@@ -63,6 +63,34 @@ class Install(unittest.TestCase):
             self.assertEqual(self.run_script(*args).returncode, 1)
             self.assertEqual(self.link.read_text(), "mine")
 
+    def test_install_replaces_dead_artemis_checkout_link(self):
+        self.link.parent.mkdir(parents=True)
+        self.link.symlink_to(self.home / "deleted-checkout/artemis")
+        done = self.run_script()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.link.resolve(), self.program / "artemis")
+        self.assertTrue(self.link.is_file())
+
+    def test_uninstall_removes_dead_artemis_checkout_link(self):
+        self.link.parent.mkdir(parents=True)
+        self.link.symlink_to(self.home / "deleted-checkout/artemis")
+        done = self.run_script("--uninstall")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertFalse(self.link.is_symlink())
+
+    def test_unrelated_symlinks_stay(self):
+        self.link.parent.mkdir(parents=True)
+        live = self.home / "artemis"
+        live.write_text("not Artemis")
+        for target in (live, self.home / "deleted-checkout/something-else"):
+            self.link.symlink_to(target)
+            for args in ((), ("--uninstall",)):
+                done = self.run_script(*args)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertEqual(self.link.readlink(), target)
+            self.link.unlink()
+        self.assertEqual(live.read_text(), "not Artemis")
+
     def test_from_a_checkout(self):
         self.assertEqual(self.run_script(piped=False).returncode, 0)
         self.assertEqual(self.link.resolve(), ROOT / "artemis")
